@@ -106,6 +106,7 @@ button.seat:active{filter:brightness(1.15)}
 dialog{border:0;border-radius:24px;background:var(--cream);color:var(--ink);max-width:440px;width:calc(100% - 32px);padding:22px;max-height:88vh;overflow:auto}
 dialog::backdrop{background:#04191fcc}
 dialog h2{margin:0 0 8px;font:400 28px/1.1 var(--num)}dialog ul{padding-left:20px;margin:8px 0 16px}dialog li{margin:6px 0}
+#ver{margin:0 0 12px;font-size:14px;opacity:.75}
 dialog .eg{background:#ffe08a;border-radius:14px;padding:10px 14px;margin:0;font-size:18px}
 dialog button{width:100%;height:52px;border-radius:16px;background:#c23f20;color:#fff;font-size:20px;font-weight:800}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -122,6 +123,7 @@ dialog button{width:100%;height:52px;border-radius:16px;background:#c23f20;color
     <select id="level" aria-label="Difficulty"></select>
     <select id="target" aria-label="Goal number"></select>
     <select id="players" aria-label="Players"></select>
+    <select id="facing" aria-label="Who the numbers face"></select>
   </div>
 </div>
 <div id="mid">
@@ -152,11 +154,11 @@ dialog button{width:100%;height:52px;border-radius:16px;background:#c23f20;color
     <li>Order counts for − and ÷. The number you tap first goes first.</li>
     <li>The dots are points: one dot is an easy hand worth 1, two dots 2, three dots 3. Mixed deals all three. Expert (½) needs a fraction on the way and is worth 4. Each point moves your piece 2 spaces.</li>
     <li><b>Free play:</b> no clock and no turns. Hint shows one move at a time.</li>
-    <li><b>Competitive:</b> 2 to 4 players sit around the screen, each with a big button on their own edge. Hit yours when you see the answer. The board turns to face you and you have 15 seconds to show it. Miss, and the others get a try.</li>
+    <li><b>Competitive:</b> 2 to 4 players sit around the screen, each with a big button on their own edge. Every new hand turns to face the next player around the table. Under Menu you can have it face the last winner or the player with the fewest points instead. Hit yours when you see the answer. The board turns to face you and you have 15 seconds to show it. Miss, and the others get a try.</li>
     <li>First to 12 points, once around the board, wins. Every hand has an answer.</li>
   </ul>
+  <p id="ver"></p>
   <button id="ok">Play</button>
-  <p style="margin:10px 0 0;text-align:center;font-size:13px;opacity:.6">Version 1.0</p>
 </dialog>
 <script>
 {
@@ -218,6 +220,12 @@ const LEVELS = {
   hard: { name: '●●● 3 points', dots: 3, pts: 3 }, fractions: { name: '½ Expert, 4 points', dots: '½', pts: 4 }
 };
 const STEP = 2, points = n => `${n} point${n === 1 ? '' : 's'}`, score = p => Math.floor(p / STEP);
+// Version rules match YChat: a fix or improvement adds .1, a major feature raises the first number.
+const VERSIONS = [
+  ['1.2', 'Dec 24, 2026', 'Competitive: choose who new hands face: each player in turn, the last winner, or the fewest points.'],
+  ['1.1', 'Dec 24, 2026', 'Competitive: each new hand turns to face the next player.'],
+  ['1.0', 'Dec 24, 2026', 'First numbered version.'],
+];
 const GOALS = Object.keys(HANDS).map(Number), LAP = 24, TURN = 15;
 const face = (x, y, c = '#1b2a41') => `<g fill="${c}"><circle cx="${x - 7}" cy="${y}" r="3"/><circle cx="${x + 7}" cy="${y}" r="3"/></g><path d="M${x - 5} ${y + 7}q5 5 10 0" fill="none" stroke="${c}" stroke-width="2.500" stroke-linecap="round"/>`;
 const star = (n, R, r, c) => `<path d="${Array.from({ length: n * 2 }, (_, i) => { const a = Math.PI * i / n - Math.PI / 2, q = i % 2 ? r : R; return (i ? 'L' : 'M') + (30 + q * Math.cos(a)).toFixed(1) + ' ' + (30 + q * Math.sin(a)).toFixed(1); }).join('')}z" fill="${c}" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>`;
@@ -238,6 +246,7 @@ try { save = { ...save, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } ca
 save.mode ??= save.players > 1 ? 'vs' : 'free'; // saves from before the two modes
 save.players = Math.min(4, Math.max(2, save.players));
 if (!LEVELS[save.level]) save.level = 'easy';
+if (!['turns', 'winner', 'low'].includes(save.facing)) save.facing = 'turns';
 if (save.goal !== 'mix' && !HANDS[save.goal]) save.goal = 24;
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
@@ -262,7 +271,7 @@ function lay() {
 }
 function deal() {
   g.hand = draw(); g.helped = false; lay(); fresh = true;
-  if (race) { stopClock(); race.turn = null; race.out = race.pos.map(() => false); g.say = `For ${points(LEVELS[g.level].pts)}. Who sees it first?`; }
+  if (race) { stopClock(); nextSide(); race.turn = null; race.out = race.pos.map(() => false); g.say = `For ${points(LEVELS[g.level].pts)}. Who sees it first?`; }
   else g.say = g.level === 'fractions' ? 'For 4 points. This one needs a fraction on the way.' : `Make ${g.goal} for ${points(LEVELS[g.level].pts)}. Use every number once.`;
   render();
 }
@@ -296,7 +305,7 @@ function finish(r) {
   g.over = true;
   const pts = LEVELS[g.level].pts;
   if (race) {
-    stopClock(); const w = race.turn;
+    stopClock(); const w = race.won = race.turn;
     race.pos[w] = Math.min(LAP, race.pos[w] + pts * STEP); race.done = race.pos[w] === LAP;
     g.say = race.done ? `${PIECES[w].name} wins the game!` : `${g.goal}! ${PIECES[w].name} scores ${points(pts)}.`;
   } else {
@@ -376,7 +385,23 @@ function layout() {
     $('app').prepend($('setup')); $('acts').prepend($('ops'));
   }
 }
+const FACING = { turns: 'Face each player in turn', winner: 'Face the last winner', low: 'Face the fewest points' };
 const TURNS = [0, 180, 90, -90]; // which way each seat faces: bottom, top, left, right
+// Each new hand faces the next player round the table, so nobody always reads it upside down.
+const ROUND = [0, 2, 1, 3]; // clockwise: bottom, left, top, right
+let angle = 0;
+function nextSide() {
+  if (save.facing === 'winner') { race.side = race.won ?? 0; return; } // last hand's winner; the bottom seat until someone wins
+  const seats = ROUND.filter(w => w < race.pos.length), from = seats.indexOf(race.side ?? -1) + 1;
+  const order = seats.map((_, i) => seats[(from + i) % seats.length]);
+  const low = Math.min(...race.pos);
+  race.side = save.facing === 'low' ? order.find(w => race.pos[w] === low) : order[0]; // players tied for fewest take turns
+}
+function turnBoard() {
+  const to = race ? TURNS[race.turn ?? race.side ?? 0] : 0;
+  angle += (((to - angle + 180) % 360) + 360) % 360 - 180; // the short way round
+  $('field').style.rotate = angle + 'deg';
+}
 function edges() {
   race.pos.forEach((_, w) => {
     const p = PIECES[w], on = race.turn === w && !g.over, look = `style="background:${p.color}"`;
@@ -426,7 +451,7 @@ function status() {
 function render() {
   const n = left().length, lock = locked(), won = g.over && n === 1;
   $('app').className = [won && 'won', race && `vs n${race.pos.length}`, race && race.turn !== null && !g.over && 'go1'].filter(Boolean).join(' ');
-  $('field').style.rotate = (race && race.turn !== null ? TURNS[race.turn] : 0) + 'deg';
+  turnBoard();
   $('title').textContent = 'Make ' + g.goal;
   $('gnum').textContent = g.goal; $('gnum').setAttribute('font-size', g.goal > 99 ? 32 : 42); $('gnum').setAttribute('y', g.goal > 99 ? 61 : 65);
   const d = LEVELS[g.level].dots;
@@ -453,7 +478,7 @@ function render() {
   $('menu').hidden = !race; $('menu').classList.toggle('idle', !!race && race.turn !== null && !g.over);
   if (race) edges();
   document.querySelectorAll('[data-m]').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === save.mode));
-  $('players').hidden = !race;
+  $('players').hidden = $('facing').hidden = !race; $('facing').value = save.facing;
   $('level').value = save.level; $('target').value = save.goal; $('players').value = save.players;
   $('snd').innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/>${save.sound ? '<path d="M17 9q2 3 0 6M19.500 6.500q4 5.500 0 11"/>' : '<path d="M17 9.500l5 5M22 9.500l-5 5"/>'}</svg>`;
   $('snd').setAttribute('aria-pressed', save.sound);
@@ -472,6 +497,8 @@ $('target').innerHTML = GOALS.map(n => `<option value="${n}">Goal ${n}</option>`
 $('players').innerHTML = [2, 3, 4].map(n => `<option value="${n}">${n} players</option>`).join('');
 $('level').onchange = e => { save.level = e.target.value; store(); deal(); };
 $('target').onchange = e => { save.goal = e.target.value === 'mix' ? 'mix' : +e.target.value; store(); deal(); };
+$('facing').innerHTML = Object.entries(FACING).map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+$('facing').onchange = e => { save.facing = e.target.value; store(); if (race && race.turn === null && !g.over) { nextSide(); render(); } };
 $('players').onchange = e => { save.players = +e.target.value; newGame(); };
 document.querySelector('.modes').onclick = e => { const m = e.target.closest('[data-m]')?.dataset.m; if (m && m !== save.mode) { save.mode = m; newGame(); } };
 $('menu').onclick = () => $('opts').showModal(); $('done').onclick = () => $('opts').close();
@@ -485,6 +512,7 @@ $('undo').onclick = undo;
 $('hint').onclick = hint; $('show').onclick = $('nobody').onclick = reveal;
 $('next').onclick = () => { race?.done ? newGame() : deal(); };
 $('snd').onclick = () => { save.sound = !save.sound; store(); render(); tone(520); };
+$('ver').textContent = 'Version ' + VERSIONS[0][0];
 $('how').onclick = () => $('rules').showModal(); $('ok').onclick = () => $('rules').close();
 
 /* ---- keep the game going when the page is updated ---- */
