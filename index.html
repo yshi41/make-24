@@ -222,6 +222,7 @@ const LEVELS = {
 const STEP = 2, points = n => `${n} point${n === 1 ? '' : 's'}`, score = p => Math.floor(p / STEP);
 // Version rules match YChat: a fix or improvement adds .1, a major feature raises the first number.
 const VERSIONS = [
+  ['1.3', 'Dec 24, 2026', 'The game always opens on goal 24.'],
   ['1.2', 'Dec 24, 2026', 'Competitive: choose who new hands face: each player in turn, the last winner, or the fewest points.'],
   ['1.1', 'Dec 24, 2026', 'Competitive: each new hand turns to face the next player.'],
   ['1.0', 'Dec 24, 2026', 'First numbered version.'],
@@ -248,6 +249,7 @@ save.players = Math.min(4, Math.max(2, save.players));
 if (!LEVELS[save.level]) save.level = 'easy';
 if (!['turns', 'winner', 'low'].includes(save.facing)) save.facing = 'turns';
 if (save.goal !== 'mix' && !HANDS[save.goal]) save.goal = 24;
+const lastGoal = save.goal; save.goal = 24; // every fresh start is on 24; another goal lasts until the page is closed
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
 /* ---- the hand on the table ----
@@ -519,7 +521,7 @@ $('how').onclick = () => $('rules').showModal(); $('ok').onclick = () => $('rule
 const hot = window.claude?.hot;
 hot?.snapshot(() => ({ v: 2, g, race }));
 const start = d => {
-  if (d?.v === 2 && d.g?.hand?.length) { g = d.g; g.level ??= HANDS[g.goal] && LEVELS[save.level].pts ? save.level : 'easy'; race = d.race || null; if (race && race.turn !== null && !g.over) { race.secs = Math.min(TURN, race.secs); startClock(); }
+  if (d?.v === 2 && d.g?.hand?.length) { save.goal = lastGoal; g = d.g; g.level ??= HANDS[g.goal] && LEVELS[save.level].pts ? save.level : 'easy'; race = d.race || null; if (race && race.turn !== null && !g.over) { race.secs = Math.min(TURN, race.secs); startClock(); }
     save.mode = race ? 'vs' : 'free'; if (race) save.players = race.pos.length; layout(); place(); render(); }
   else newGame();
 };
